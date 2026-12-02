@@ -1,5 +1,6 @@
 import os
 from .vault_manager import VaultManager
+from .vault_db import SidecarFile
 
 class PurgePipeline:
     #Orchestrates the complete and permanent removal of workflow assets from all storage.
@@ -57,7 +58,7 @@ class PurgePipeline:
                 continue
             else:
                 # Hunt down and terminate the Vault file. We don't care if it exists or not, we just want to make sure it's gone.
-                sc = SidecarManager(self.env, model_entry=model_entry)
+                sc = SidecarFile(self.env, model_entry=model_entry)
                 sc.delete_sidecar()
                 sc.delete_model()
                 response["purged"].append(model_entry["model_name"])
