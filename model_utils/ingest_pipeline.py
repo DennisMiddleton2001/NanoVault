@@ -8,7 +8,7 @@ class IngestPipeline:
         self.env = env
         self.workflow_data = workflow_data
         self.model_list = model_list
-        self.vault = VaultManager(self.env,workflow_data=workflow_data)
+        self.vault = VaultManager(self.env)
     
     def run(self):
 
@@ -25,65 +25,58 @@ class IngestPipeline:
             "message"    : "Ingest in progress."
         }
 
-        print(f"{self.env.ico.get("SRCH",__class__)} Found {len(self.model_list)} model dependencies to evaluate.\n")
-
+        print(f"{self.env.ico.get("SRCH",__class__)} {response["command"]} Evaluating {len(self.model_list)} workflow dependencies.).\n")
         print(self.env.ico.sep(1))
-        for model in self.model_list:
-
-            model_entry = model 
-            model_name = model['model_name']
-            model_path = model['model_path']
-
-            active_fq_path = os.path.join(self.env.active_root, model_path, model_name)
-            print(f"{self.env.ico.get("ACT",__class__)} '{model_name}' Evaluating model")
+        for model_entry in self.model_list:
+            print(f"{self.env.ico.get("ACT",__class__)} Evaluating dependency {model_entry["model_name"]}")
+            self.env.ico.print_model_entry(model_entry=model_entry, prefix=f"        {self.env.ico.get("INFO")} ")
 
             # Step 1: Check if the file actually exists on the NVMe
-            active_fq_path = self.vault.get_active_fq_path(model_path, model_name)
+            active_fq_path = self.vault.get_active_fq_path(model_entry=model_entry)
             if not os.path.exists(active_fq_path):
                 print(f"{self.env.ico.get("WRN",__class__)} Model not found in active folder: {active_fq_path}")
 
                 # Check to see if a valid copy exists in the vault.
-                if self.vault.get_valid_vault_fq_path(model_name):
+                if self.vault.get_valid_vault_fq_path(model_entry=model_entry):
                     print(f"{self.env.ico.get("BOX",__class__)} Existing copy found in NanoVault.")
                     response["successful"] += 1
-                    response["vault"].append(model_name)
+                    response["vault"].append(model_entry["model_name"])
                     print(self.env.ico.sep(2))
                     continue
                 else:
-                    print(f"{self.env.ico.get("ERR",__class__)} Model not found in NanoVault either.")
-                    response["failed"].append(model_name)
+                    print(f"{self.env.ico.get("ERR",__class__)} Model not found in NanoVault.")
+                    response["failed"].append(model_entry["model_name"])
                     print(self.env.ico.sep(2))
                     continue
 
-            # Model was found on active NVMe.
-
             # Check if VALIDATED model ALREADY in the NanoVault vault
-            if self.vault.get_valid_vault_fq_path(model_name):
+            if self.vault.get_valid_vault_fq_path(model_entry=model_entry):
                 print(f"{self.env.ico.get("BOX",__class__)} Existing copy found in NanoVault.")
                 response["successful"] += 1
-                response["vault"].append(model_name)
+                response["vault"].append(model_entry["model_name"])
                 print(self.env.ico.sep(2))
                 continue
 
             # If not, ingest the model into the NanoVault without deleting the source file.
-            if not self.vault.ingest_to_vault(active_fq_path, model_entry, workflow_data=self.workflow_data, delete_source=False):
+            if not self.vault.ingest_to_vault(model_entry=model_entry, delete_source=False):
                 print(f"{self.env.ico.get('BOX',__class__)} Ingest failure.")
-                response['failed'].append(model_name)
+                response['failed'].append(model_entry["model_name"])
                 print(self.env.ico.sep(2))
                 continue
-            else:
-                response["successful"] += 1
-                response["active"].append(model_name)
-                print(self.env.ico.sep(2))
-                continue
+            
+            response["successful"] += 1
+            response["active"].append(model_entry["model_name"])
+            print(self.env.ico.sep(2))
 
-        if not response["successful"]:
+
+        if response["attempted"] and not response["successful"]:
             response["message"] = "Ingest failed."
         elif response["attempted"] != response["successful"]:
             response["message"] = "Ingest completed with errors."
         else:
             response["message"] = "Ingest successful."
 
+        print(f"{self.env.ico.get("DONE",__class__)} {response['message']}.")
         return response
 
 

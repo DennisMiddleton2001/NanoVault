@@ -8,9 +8,15 @@ class ModelFetcher:
         self.env = env
 
     # Download model to a cache folder defined by 'environement.json'.
-    def download_to_cache(self, url, model_name, target_dir):
+    def download_to_cache(self, model_entry=None):
 
-        download_file_path = os.path.join(self.env.staging_cache, model_name)
+        download_file_path = os.path.join(self.env.staging_cache, model_entry["model_name"])
+
+        url = model_entry.get("model_url", None)
+
+        if not url or not len(url):
+            return None
+
         print(f"{self.env.ico.get('COMM',__class__)} Starting download.")
         
         # Extract the network location (domain) from the full URL string
@@ -44,5 +50,3 @@ class ModelFetcher:
         print(self.env.ico.sep(3))
         
         return download_file_path
-
-        

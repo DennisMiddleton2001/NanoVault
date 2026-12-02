@@ -160,6 +160,10 @@ python nv.py --config
 # Verify all installed safetensors/gguf files are valid
 python nv.py --scan-active 
 ```
+> * On Linux bash, edit *.bashrc* or *.bash_aliases* to create an *nv* command (i.e. 'nv --help', 'nv --scan-vault', 'nv --audit-model ae.safetensors', etc.).
+```
+alias nv='python nv.py'
+```
 
 #### c. Use NanoVault as an API.
 

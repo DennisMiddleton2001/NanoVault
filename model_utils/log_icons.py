@@ -2,7 +2,7 @@ class LogIcons:
     def __init__(self):
         self.debug = False
         self.icons = standard_icons = {
-            "ERR"  : "🛑 ",  # Hard errors (e.g., JSON decode failure, missing template)
+            "ERR"  : "🛑  ",  # Hard errors (e.g., JSON decode failure, missing template)
             "ACT"  : "⚙️  ", # Action/Execution (e.g., moving files, downloading)
             "SRCH" : "🔍 ",  # Searching/Hunting (e.g., parsing the nodes)
             "DONE" : "⭐ ",  # Success/Completion
@@ -34,6 +34,12 @@ class LogIcons:
             bar = bar+val[lvl]
         return bar
 
+    def print_model_entry(self, model_entry=None, prefix=""):
+        if model_entry:
+            print(f"{prefix}Node Type  : {model_entry.get('node_type','')}")
+            print(f"{prefix}Model Name : {model_entry.get('model_name','')}")
+            print(f"{prefix}Model Path : {model_entry.get('model_path','')}")
+            print(f"{prefix}Model URL  : {model_entry.get('model_url','')}")
 
     
 

@@ -34,9 +34,9 @@ class WorkflowEnumerator:
                         "models"      : workflow_data["model_list"]
                     }
 
-                    for m in workflow_data["model_list"]:
-                        worflow_entry["vault_size"] += m.get("vault_size",0)
-                        worflow_entry["active_size"] += m.get("active_size",0)  
+                    for model_entry in workflow_data["model_list"]:
+                        worflow_entry["vault_size"] += model_entry.get("vault_size",0)
+                        worflow_entry["active_size"] += model_entry.get("active_size",0)  
 
                     if workflow_data.get("id", None):
                         all_workflows.append(worflow_entry)
@@ -98,22 +98,7 @@ class WorkflowParser:
             "revision": self.revision, 
             "workflow_name": self.workflow_name
             }
-        self.vault = VaultManager(self.env,workflow_data=workflow_data)
-
-
-    def get_active_size(self, model_folder, model_name):
-        valid_active_fq_path = self.vault.valid_active_fq_path(model_folder, model_name)
-        if not valid_active_fq_path or not os.path.exists(valid_active_fq_path):
-            return 0
-        else:
-            return os.path.getsize(valid_active_fq_path)
-
-    def get_vault_size(self, model_name):
-        valid_vault_fq_path = self.vault.get_valid_vault_fq_path(model_name)
-        if not valid_vault_fq_path or not os.path.exists(valid_vault_fq_path):
-            return 0
-        else:
-            return os.path.getsize(valid_vault_fq_path)
+        self.vault = VaultManager(self.env)
 
     def get_required_models(self):
         workflow_data = {
@@ -123,13 +108,13 @@ class WorkflowParser:
             "model_list": self.get_workflow_model_list()
         }
 
-        for model in workflow_data["model_list"]:
+        for model_entry in workflow_data["model_list"]:
             # If model path is NOT in the workflow, detect via the node type and assign the folder.
-            if model["model_path"] is None or model["model_path"] == "":
-                model.update({"model_path" : self.NODE_TYPE_TO_FOLDER.get(model["node_type"])})
-            n = model.get("model_name", "")
+            if model_entry["model_path"] is None or model_entry["model_path"] == "":
+                model_entry.update({"model_path" : self.NODE_TYPE_TO_FOLDER.get(model_entry["node_type"])})
+            n = model_entry.get("model_name", "")
 
-            if model["model_path"] is None or model["model_path"] == "":
+            if model_entry["model_path"] is None or model_entry["model_path"] == "":
                 """
                 IMPORTANT:
                     If the model path is still None or empty after checking the NODE_TYPE_TO_FOLDER mappings,
@@ -139,14 +124,12 @@ class WorkflowParser:
                     node type in 'config_path_map.json' so it works correctly. This is crucial for ensuring that the 
                     model can be located and managed properly.
                 """
-                print(f"{self.env.ico.get('WRN')}Warning: Model '{n}' in custom node type '{model["node_type"]}' has no model path. Update your workflow or add a mapping in 'config_path_map.json' to avoid this warning.")
+                print(f"{self.env.ico.get('WRN')}Warning: Model '{n}' in custom node type '{model_entry["node_type"]}' has no model path. Update your workflow or add a mapping in 'config_path_map.json' to avoid this warning.")
                 continue
-            
-            active_size = self.get_active_size(model.get("model_path",""), model.get('model_name',""))
-            vault_size  = self.get_vault_size(model.get("model_name", ""))
 
-            model.update({"active_size" : active_size})
-            model.update({"vault_size"  : vault_size})
+            sizes =self.vault.get_sizes(model_entry=model_entry)
+            model_entry.update({"active_size" : sizes.get("active_size", 0)})
+            model_entry.update({"vault_size"  : sizes.get("vault_size", 0)})
 
         if not len(workflow_data["model_list"]):
             # It's possible, but could be parsing bug - keep an eye on it.
@@ -229,13 +212,13 @@ class WorkflowParser:
                     node_props = node.get("properties") or {}
                     prop_models = node_props.get("models") or []
                     
-                    for m in prop_models:
+                    for model_entry in prop_models:
                         # Normalize the property name just in case it also has Windows slashes
-                        prop_name = m.get("name", "").replace('\\', '/')
+                        prop_name = model_entry.get("name", "").replace('\\', '/')
                         
                         if prop_name == model_name:
-                            model_url = m.get("url") or ''
-                            model_path = m.get("directory")
+                            model_url = model_entry.get("url") or ''
+                            model_path = model_entry.get("directory")
                             break
 
                     # If the node didn't provide a directory, fallback to your master dictionary

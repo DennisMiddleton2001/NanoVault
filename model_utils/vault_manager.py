@@ -4,36 +4,46 @@ import json
 import hashlib
 import xxhash
 import shutil
+from pathlib import Path
 from .load_model import LoadModel
 from .vault_db import SidecarFile
 
 class VaultManager:
     
-    def __init__(self, env = None, workflow_data = None):
+    def __init__(self, env = None):
         self.env = env
-        self.id = workflow_data.get("id", 0) if workflow_data else 0
-        self.revision = workflow_data.get("revision", 0) if workflow_data else 0
-        self.workflow_name = workflow_data.get("workflow_name", "") if workflow_data else ""
+        self.vault_check_online()
         
     def clean(self, path):
         return path.strip(' \t\n\r"\'')
 
-    def get_fq_vault_path(self, model_name):
-        return self.clean(os.path.join(self.env.vault_dir, model_name))
+    def get_fq_vault_path(self, model_entry=None):
+        return self.clean(os.path.join(self.env.vault_dir, model_entry["model_name"]))
 
-    def get_model_subfolder(self, fq_path, model_name):
-        tag = 'ComfyUI/models/'
-        start_idx = fq_path.find(tag) + len(tag)
-        path_and_name = fq_path[start_idx:]
-        if path_and_name.endswith(model_name):
-            subfolder = path_and_name[:-len(model_name)-1]
-        return self.clean(subfolder)
+    def vault_check_online(self):
+        if not os.path.exists(self.env.vault_dir):
+            print(f"{self.env.ico.get('ERR',__class__)} NanoVault directory '{self.env.vault_dir}' does not exist. Check storage and config.json for correct path.")
+            return False
 
-    def get_active_fq_path(self, model_subfolder, model_name):
-        return self.clean(os.path.join(self.env.active_root, model_subfolder, model_name))
+        if not os.access(self.env.vault_dir, os.W_OK):
+            print(f"{self.env.ico.get('ERR',__class__)} NanoVault directory '{self.env.vault_dir}' is not accessible.")
+            return False
 
-    def get_staging_fq_path(self, model_name):
-        return self.clean(os.path.join(self.env.staging_cache, model_name))
+        return True
+
+    def parse_active_path(self, fq_path):
+        idx = len(self.env.active_root)
+        fq = Path(self.clean(fq_path[idx+1:]))
+        ext = fq.suffix
+        file = fq.name
+        folder = fq.parent
+        return f'{folder}', f'{file}', f'{ext}'
+
+    def get_active_fq_path(self, model_entry=None):
+        return self.clean(os.path.join(self.env.active_root, model_entry["model_path"], model_entry["model_name"]))
+
+    def get_staging_fq_path(self, model_entry=None):
+        return self.clean(os.path.join(self.env.staging_cache, model_entry["model_name"]))
 
     def _get_hasher(self):
         """Returns the appropriate hasher instance based on fast_hash configuration."""
@@ -56,15 +66,30 @@ class VaultManager:
     def calculate_hash(self, model_fq_path):
         return self.calculate_xxh_hash(model_fq_path) if self.env.fast_hash else self.calculate_sha_hash(model_fq_path)
 
+    def get_vault_hash(self, model_entry=None):
+        return SidecarFile(env=self.env, model_entry=model_entry).get_hash()
+
+    def set_vault_hash(self, model_entry=None, hash=None):
+        sc = SidecarFile(
+                    vault_path = self.env.vault_dir,
+                    query_data = {"model_name" : model_name},
+                    fast_hash  = self.env.fast_hash
+                    )
+
+        if hash:
+            sc.set_hash(hash)
+
+        return True if hash and sc.write_sidecar_info() else False
+
     def robust_copy_and_verify(self, src_path, dst_path, chunk_size=8388608):
         src_hasher = self._get_hasher()
         tmp_dst_path = f"{dst_path}.tmp"
 
-        # Ensure destination directory exists
-        os.makedirs(os.path.dirname(dst_path), exist_ok=True)
-
         # 1. Stream copy to .tmp and calculate source hash concurrently
         try:
+            # Ensure destination directory exists
+            os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+
             with open(src_path, 'rb') as fsrc, open(tmp_dst_path, 'wb') as fdst:
                 while chunk := fsrc.read(chunk_size):
                     src_hasher.update(chunk)
@@ -124,71 +149,94 @@ class VaultManager:
 
         return is_valid, source_digest, dest_digest
 
-    def validate_file_structure(self, source_fq_path):
-        model_entry = LoadModel(self.env, source_fq_path).analyze()
+    def get_sizes(self, model_entry=None):
+        # Stale models are not counted if they're not vaulted properly.
+        fq_vault_path = self.get_valid_vault_fq_path(model_entry=model_entry)
+        vault_size = os.path.getsize(fq_vault_path) if fq_vault_path else 0
+
+        active_fq_path = self.get_active_fq_path(model_entry=model_entry)
+        active_size = os.path.getsize(active_fq_path) if os.path.exists(active_fq_path) else 0
+        
+        return {"active_size" : active_size, "vault_size" : vault_size}
+        
+    def validate_file_structure(self, model_entry=None,validation_key=None):
+        temp_model_entry = LoadModel(self.env, model_entry=model_entry, validation_key=validation_key).analyze()
+        sizes = self.get_sizes(model_entry=model_entry)
+        model_entry.update(temp_model_entry)
+        model_entry.update({'active_size' : sizes["active_size"]})
+        model_entry.update({'vault_size' : sizes["vault_size"]})
         return model_entry
     
-    def refresh_vault(self):
-        return
-    
-    def valid_active_fq_path(self, model_subfolder, model_name):
-        active_fq_path = self.get_active_fq_path(model_subfolder, model_name)
+    def valid_active_fq_path(self, model_entry=None):
+        active_fq_path = self.get_active_fq_path(model_entry)
         if not os.path.exists(active_fq_path):
             return None
 
         return active_fq_path
 
-    def get_valid_vault_fq_path(self, model_name):
-        fq_vault_path = self.get_fq_vault_path(model_name)
+    def get_valid_vault_fq_path(self, model_entry=None):
+        fq_vault_path = self.get_fq_vault_path(model_entry=model_entry)
         sc = SidecarFile(
-            vault_path=self.env.vault_dir,
-            query_data={"model_name" : model_name},
-            fast_hash=self.env.fast_hash
+            env=self.env,
+            model_entry=model_entry
             )
         
-        if not sc.get_hash() or not os.path.exists(sc.fq_model_path):
+        if not os.path.exists(sc.fq_vault_model_path) or not sc.get_hash():
             return None
 
         return fq_vault_path
 
-    def free_vault_file(self, model_name):
-        vault_fq_path = self.get_fq_vault_path(model_name)
+    def free_vault_file(self, model_entry=None):
+        vault_fq_path = self.get_fq_vault_path(model_entry=model_entry)
         try:            
             sc = SidecarFile(
-                    vault_path=self.env.vault_dir,
-                    query_data={"model_name" : model_name},
-                    fast_hash=self.env.fast_hash)
+                    env=self.env,
+                    model_entry=model_entry)
             sc.delete_sidecar()
             sc.delete_model()
         except Exception:
             pass
 
-    def ingest_to_vault(self, source_fq_path=None, model_entry=None, workflow_data=None, delete_source=True):
-        self.workflow_data = workflow_data
+    def ingest_to_vault(self, model_entry=None, workflow_entry=None, delete_source=True):
+        self.workflow_entry = workflow_entry
         model_path = model_entry.get("model_path")
         model_name = model_entry.get("model_name")
         node_type  = model_entry.get("node_type", "UNKNOWN")
         model_url  = model_entry.get("model_url", "")
-
+        
         print(f"{self.env.ico.get('ACT',__class__)} Validating tensor data.")
-        loaded_model = self.validate_file_structure(source_fq_path)
+        loaded_model = self.validate_file_structure(model_entry=model_entry, validation_key="active")
         if not loaded_model['valid']:
-            print(f"{self.env.ico.get('ERR',__class__)} {loaded_model['error']}.")
-            return False
+            #Try download cache as second choice.
+            loaded_model = self.validate_file_structure(model_entry=model_entry, validation_key="download")
+            if not loaded_model['valid']:
+                print(f"{self.env.ico.get('ERR',__class__)} {loaded_model['error']}.")
+                return False
 
-        dest_fq_path = self.get_fq_vault_path(model_name)
+        # fq_path was added by LoadModel based on valid model path.
+        # This is ALWAYS the source fq_path.
+        source_fq_path = loaded_model["fq_path"]
+        dest_fq_path = self.get_fq_vault_path(model_entry=loaded_model)
+
         transfer_action = "Moving" if delete_source else "Copying"
         print(f"{self.env.ico.get('ACT',__class__)} {transfer_action} to NanoVault with live hash & fsync.")
 
         # Stream, fsync, read-back verify
         success, source_hash, vault_hash = self.robust_copy_and_verify(source_fq_path, dest_fq_path)
+        if not success:
+            print(f"{self.env.ico.get('ERR',__class__)} File transfer failed. Check disk space and permissions.")
+            return False
 
         print(f"{self.env.ico.get('KEY',__class__)} Active file hash [{source_hash}].")
         print(f"{self.env.ico.get('KEY',__class__)} Vaulted file hash [{vault_hash}].")
 
-        if not success:
+        sc = SidecarFile(env=self.env, model_entry=model_entry)
+        sc.set_hash(source_hash)
+        
+        if not sc.match_hash(vault_hash):
             print(f"{self.env.ico.get('ERR',__class__)} File corrupted during transfer or storage write failed.")
             return False
+        sc.write_sidecar_info()
 
         # If move was requested, wipe the verified source file
         if delete_source:
@@ -198,44 +246,25 @@ class VaultManager:
                 print(f"{self.env.ico.get('WRN',__class__)} Could not remove source file after move: {e}")
 
         print(f"{self.env.ico.get('ACT',__class__)} Writing NanoVault metadata.")
-
-        sc = SidecarFile(
-                vault_path=self.env.vault_dir,
-                query_data=model_entry,
-                fast_hash=self.env.fast_hash)
-
-        sc.set_hash(hash_value=vault_hash)
-        sc.set_model_entry(model_entry=model_entry)
-
-        sc.add_workflow({
-                "id": self.workflow_data["id"],
-                "revision": self.workflow_data["revision"],
-                "workflow_names": [self.workflow_data["workflow_name"]]
-            })
-
-        if not sc.write_sidecar_info():
-            print(f"{self.env.ico.get('ERR',__class__)} Unable to write sidecar file.")
-            return False
-
+                
         print(f"{self.env.ico.get('BOX',__class__)} File secured in NanoVault.")
         return True
 
-    def deploy_from_vault(self, model_subfolder=None, model_name=None):
-        vault_fq_path = self.get_valid_vault_fq_path(model_name)
+    def deploy_from_vault(self, model_entry):
+        vault_fq_path = self.get_valid_vault_fq_path(model_entry)
         if not vault_fq_path:
             print(f"{self.env.ico.get('ERR',__class__)} Vault file does not exist or metadata is corrupt")
             return False
 
         sc = SidecarFile(
-                vault_path=self.env.vault_dir,
-                query_data={"model_name" : model_name, "model_subfolder" : model_subfolder},
-                fast_hash=self.env.fast_hash)
+                env=self.env,
+                model_entry=model_entry)
         
         if not sc.get_hash():
             print(f"{self.env.ico.get('WRN',__class__)} Vault entry for model cannot be verified.")
             return False
 
-        active_path = self.get_active_fq_path(model_subfolder, model_name)
+        active_path = self.get_active_fq_path(model_entry=model_entry)
         print(f"{self.env.ico.get('BOX',__class__)} Retrieving from NanoVault.")
 
         # Stream write to active folder, fsync, read-back verify
@@ -243,7 +272,7 @@ class VaultManager:
         
         
         print(f"{self.env.ico.get('KEY',__class__)} [{sc.get_hash()}] NanoVault sidecar hash.")
-        print(f"{self.env.ico.get('KEY',__class__)} [{active_hash}] '{model_name}' active hash.")
+        print(f"{self.env.ico.get('KEY',__class__)} [{active_hash}] '{os.path.join(model_entry["model_path"], model_entry["model_name"])}' active hash.")
 
         if not success or not sc.match_hash(active_hash):
             print(f"{self.env.ico.get('WRN',__class__)} Hash mismatch. Deleting active file.")
@@ -254,23 +283,23 @@ class VaultManager:
                     pass
             return False
 
-        if not self.valid_active_fq_path(model_subfolder, model_name):
+        if not self.valid_active_fq_path(model_entry=model_entry):
             print(f"{self.env.ico.get('ERR',__class__)} An error occurred during deployment.")
             return False
 
         print(f"{self.env.ico.get('DONE',__class__)} Hash confirmed.")
         return True
 
-    def deploy_from_cache(self, model_subfolder, model_name):
-        active_path = self.get_active_fq_path(model_subfolder, model_name)
-        staging_fq_path = self.get_staging_fq_path(model_name)
+    def deploy_from_cache(self, model_entry):
+        active_path = self.get_active_fq_path(model_entry=model_entry)
+        staging_fq_path = self.get_staging_fq_path(model_entry=model_entry)
 
         if not os.path.exists(staging_fq_path):
             print(f"{self.env.ico.get('ERR',__class__)} File not found in cache.")
             return False
 
         print(f"{self.env.ico.get('BOX',__class__)} Spot deployment.")
-        loaded_model = self.validate_file_structure(staging_fq_path)
+        loaded_model = self.validate_file_structure(model_entry=model_entry, validation_key="download")
         if not loaded_model['valid']:
             print(f"{self.env.ico.get('ERR',__class__)} {loaded_model['error']}..")
             try:
@@ -287,7 +316,7 @@ class VaultManager:
         print(f"{self.env.ico.get('KEY',__class__)} [{staged_hash}] Staging file hash.")
         print(f"{self.env.ico.get('KEY',__class__)} [{active_hash}] Active storage hash.")
 
-        if not success:
+        if not success or staged_hash != active_hash:
             print(f"{self.env.ico.get('WRN',__class__)} Hash mismatch during spot deployment.")
             return False
 
@@ -303,123 +332,143 @@ class VaultManager:
     def rebuild_vault(self, workflows_data=None, force=False):
         print(f"{self.env.ico.get('ACT',__class__)} Starting vault metadata rebuild.")
         vault_dir = self.env.vault_dir
-        
-        files = []
+
         reply = {
-            "files" : files,
-            "total" : int(0),
-            "rebuilt" : int(0),
-            "errors"  : int(0),
-            "message" : "Rebuild in progress."
+            "total"         : int(0),
+            "rebuilt_count" : int(0),
+            "failed_count"  : int(0),
+            "rebuilt"       : [],
+            "failed"        : [],
+            "message"       : "Rebuild in progress."
         }
         
         # 1. Iterate through each workflow from the enumerator
+        touched_models = list()
         for wf in workflows_data:
-            
             workflow_entry = {
-                "workflow_id": wf.get("workflow_id"),
-                "revision": wf.get("revision", 0),
-                "workflow_names": [wf.get("name", "Unknown_Workflow")]
+                "workflow_id"    : wf.get("workflow_id"),
+                "revision"       : wf.get("revision", 0),
+                "workflow_names" : [wf.get("name", "Unknown_Workflow")]
             }
 
+            model_list = wf.get("models", [])
+            print(f"{self.env.ico.get("INFO",__class__)} Analyzing {len(model_list)} models in '{wf.get('name')}'")
+            print(self.env.ico.sep(3))
+
             # 2. Iterate through every model attached to this workflow
-            for model in wf.get("models", []):
+            for model in model_list:
                 model_name = model.get("model_name")
-                vp = os.path.join(vault_dir, model_name)
-                
-                # If no vault path or model, nothing to do.
-                if not model_name or not os.path.exists(vp):
+                if not os.path.exists(self.get_fq_vault_path(model_entry=model)):
                     continue
 
-                print(f"{self.env.ico.get('ACT',__class__)} Rebuilding '{model_name}'")
-                reply["total"]
-                # Set up a query to get the sidecar data (if present).
-                query_data = {
-                    "model_name": model_name,
-                    "model_subfolder": model.get("model_path", ""),
-                    "node_type": model.get("node_type", ""),
-                    "url": model.get("model_url", "")
-                }
-                
-                # Instantiate, query, append, commit.
-                try:
-                    sc = SidecarFile(
-                        vault_path=vault_dir,
-                        query_data=query_data,
-                        fast_hash=self.env.fast_hash
+                touched = False
+
+                sc = SidecarFile(env=self.env, model_entry=model)
+                touched = True if sc.get_model_name() in touched_models else False
+                if touched:
+                    continue
+
+                print(f"{self.env.ico.get('ACT',__class__)} Checking '{model_name}'")
+                sc.set_hash(None)
+                vault_hash = sc.get_hash()
+                print(f"{self.env.ico.get('KEY',__class__)} [{vault_hash}] Sidecar hash.")
+
+                loaded_model = LoadModel(self.env, model_entry=model, validation_key="vault").analyze()
+                if loaded_model["valid"]:
+                    print(f"{self.env.ico.get('DONE',__class__)} Vault file structure valid.")
+                else:
+                    print(f"{self.env.ico.get('DONE',__class__)} Invalid file structure.")
+                    if loaded_model["error"].find("CONTINUE_DOWNLOAD") != -1:
+                        print(f"{self.env.ico.get('LIGHT',__class__)} Truncated file. Move to download cache folder to finish download.")
+                        # Prevent vault from deploying it.
+                        sc.delete_sidecar()
+                        print(self.env.ico.sep(4, 20))
+                        vault_hash = None
+                    else:
+                        #This model file will still exist, but the vault won't use it.
+                        print(f"{self.env.ico.get('LIGHT',__class__)} Removing sidecar for corrupted model '{model_name}'")
+                        sc.delete_sidecar()
+                        print(self.env.ico.sep(4, 20))
+                        vault_hash = None
+                #
+                # Multiple workflows may contain this model. If we touched it, 
+                # the hash was created during this run.
+                #
+                if touched and vault_hash:
+                    # Skip this file since it has been processed during this run.
+                    print(f"{self.env.ico.get('BOX',__class__)} [{vault_hash}] Hash found in vault. Skipping calculation.")
+                else:
+                    # Otherwise, calculate and add it.
+                    print(f"{self.env.ico.get('KEY',__class__)} Performing hash calculation.")
+                    vault_hash = self.calculate_hash(self.get_fq_vault_path(model_entry=model))
+                    print(f"{self.env.ico.get('ACT',__class__)} [{vault_hash}] Checking existing sidecar hash.")
+
+                # Update sidecar hash and add to touched file list.
+                if vault_hash and not touched:
+                    sc.set_hash(vault_hash)
+                    sc.write_sidecar_info()
+                    touched_models.append(sc.get_model_name())
+                    print(f"{self.env.ico.get('BOX',__class__)} {"Rebuilt sidecar" if vault_hash else "Failed to rebuild"}: {model_name}")
+                    print(self.env.ico.sep(4, 20))
+
+                if not touched:
+                    reply["rebuilt" if vault_hash else "failed"].append(
+                            {
+                                "model_name" : model_name,
+                                "hash_value" : vault_hash,
+                                "rebuilt"    : True if vault_hash else False
+                            }
                     )
 
-                    # Add this workflow to the sidecar_data.
-                    print(f"{self.env.ico.get('ACT',__class__)} Adding workflow entry to sidecar. {wf.get("workflow_id")}.Rev({wf.get("revision")})")
-                    sc.add_workflow(workflow_entry)
+        reply["failed_count"] = len(reply["failed"])
+        reply["rebuilt_count"] = len(reply["rebuilt"])
 
-                    # Check for a sidecar hash.
-                    vh = sc.get_hash()
-                    print(f"{self.env.ico.get('KEY',__class__)} [{sc.get_hash()}] Sidecar hash.")
+        if reply["failed_count"]:
+            reply["message"] = f"Vault '{vault_dir}' rebuild completed with {reply["failed_count"]} errors."
+        else:
+            reply["message"] = f"Vault '{vault_dir}' rebuild completed."
 
-                    # Validate file structure.
-                    loaded_model = LoadModel(self.env, vp).analyze()
-                    if loaded_model["valid"]:
-                        print(f"{self.env.ico.get('DONE',__class__)} Vault file structure valid.")
-                    else:
-                        print(f"{self.env.ico.get('DONE',__class__)} Invalid file structure.")
-                        if loaded_model["error"].find("CONTINUE_DOWNLOAD") != -1:
-                            print(f"{self.env.ico.get('ACT',__class__)} Truncated file retriable. Moving to download cache for re-delpoyment.")
-                            src_fq_path = os.path.join(sc.fq_model_path)
-                            dst_fq_path = os.path.join(self.env.staging_cache, model_name)
-                            success, source_hash, vault_hash = self.robust_copy_and_verify(src_fq_path, dst_fq_path)
-                            
-                            sc.delete_model()
-                            sc.delete_sidecar()
-                            print(self.env.ico.sep(4, 20))
-                            vh = None
-                        else:
-                            print(f"{self.env.ico.get('LIGHT',__class__)} Removing corrupted file from vault '{model_name}'")
-                            sc.delete_sidecar()
-                            sc.delete_model()
-                            print(self.env.ico.sep(4, 20))
-                            vh = None
-                    
-                    if vh and not force:
-                        # Skip this file if not forcing hash since it has sidecar hash.
-                        print(f"{self.env.ico.get('BOX',__class__)} [{vh}] Hash found in vault. Skipping calculation.")
-                    else:
-                        # Otherwise, calculate and add it.
-                        print(f"{self.env.ico.get('KEY',__class__)} Performing hash calculation.")
-                        vh = self.calculate_hash(vp)
-                        sc.set_hash(vh)
-                        print(f"{self.env.ico.get('ACT',__class__)} [{vh}] Adding hash to sidecar.")
-                    
-                    # Update sidecar.
-                    sc.write_sidecar_info()
-
-                    if vh:
-                        reply["rebuilt"] += 1
-                    else:
-                        reply["errors"] += 1
-
-                    files.append({
-                        "model_name" : model_name,
-                        "hash_value" : vh,
-                        "rebuilt"    : True if vh else False
-                        })
-
-                    print(f"{self.env.ico.get('BOX',__class__)} Rebuilt sidecar baseline for: {model_name}")
-                    print(self.env.ico.sep(4, 20))
-                except Exception as e:
-                    print(f"{self.env.ico.get('ERR',__class__)} Failed to rebuild {model_name}: {e}")
-
-        message = f"Vault {vault_dir} Rebuild completed."
-
-        reply.update({
-            "files" : files,
-            "message" : message,
-            "total" : len(files)
-            })
+        print(f"{self.env.ico.get('DONE',__class__)} {reply['message']}")
+        #Optional move of unvaulted files to download cache.
         
-        print(f"{self.env.ico.get('DONE',__class__)} {message}")
-
         return reply
+
+    def gc_vault(self):
+
+        target_dir = self.env.vault_dir
+        moved_files = list()
+        print(f"{self.env.ico.get('BOX',__class__)} Pruning unreferenced vault files to download cache.")
+        for root, _, files in os.walk(target_dir):
+            for file in files:
+                ext = Path(file).suffix
+                # Don't nuke the vault db file or sidecar files.
+                if file[0] == '.' or ext == self.env.sidecar_ext:
+                    continue
+                sc = SidecarFile(env=self.env, model_entry={"model_name": file})
+                
+                if not sc.get_hash():
+                    print(f"{self.env.ico.get('BOX',__class__)} {file} - No valid vault metadata found.")
+                    src_fq_path = os.path.join(root,file)
+                    dst_fq_path = os.path.join(self.env.staging_cache, file)
+                    dst_tmp_path = f"{dst_fq_path}.tmp"
+                    # Robust copy with hash verification.
+                    
+                    print(f"{self.env.ico.get('BOX',__class__)} Moving to '{self.env.staging_cache}'.")
+                    success, src_hash, dst_hash = self.robust_copy_and_verify(src_path=src_fq_path, dst_path=dst_tmp_path)
+                    if success and src_hash == dst_hash:
+                        os.rename(src=dst_tmp_path, dst=dst_fq_path)
+                        os.remove(src_fq_path)
+                        moved_files.append(file)
+                        print(f"{self.env.ico.get('BOX',__class__)} Success!")
+                    else:
+                        print(f"{self.env.ico.get('ERR',__class__)} Failed to move file.")
+
+        return {
+                    "Pipeline": "VaultGarbageCollection",
+                    "destination_path": self.env.staging_cache,
+                    "count": len(moved_files),            
+                    "moved_to_downloads": moved_files
+                }
 
     def audit_model(self, model_name=None, workflows_data=None):
         reply = {

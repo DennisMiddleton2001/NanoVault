@@ -1,6 +1,7 @@
 import os
 import json
 import struct
+from pathlib import Path
 
 # --- GGUF SPECIFIC CONSTANTS ---
 GGML_TYPES = {
@@ -59,12 +60,12 @@ class GGUFReader:
 
 
 class SafetensorCheck:
-    def __init__(self, file_path, debug=False):
-        self.file_path = file_path
+    def __init__(self, file_fq_path=None, debug=False):
+        self.file_fq_path = file_fq_path
         self.debug = debug
 
     def verify(self, model_entry):
-        with open(self.file_path, 'rb') as f:
+        with open(self.file_fq_path, 'rb') as f:
             header_size_bytes = f.read(8)
             if len(header_size_bytes) < 8:
                 raise ValueError("File is too small to be a valid safetensors file.")
@@ -104,12 +105,12 @@ class SafetensorCheck:
 
 
 class GgufCheck:
-    def __init__(self, file_path, debug=False):
-        self.file_path = file_path
+    def __init__(self, file_fq_path=None, debug=False):
+        self.file_fq_path = file_fq_path
         self.debug = debug
 
     def verify(self, model_entry):
-        with open(self.file_path, "rb") as fh:
+        with open(self.file_fq_path, "rb") as fh:
             r = GGUFReader(fh)
             if r.raw(4) != b"GGUF":
                 raise ValueError("not a GGUF file")
@@ -166,47 +167,33 @@ class GgufCheck:
 
 class LoadModel:
 
-    def __init__(self, env=None, file_path=None, debug=False):
+    def __init__(self, env=None, model_entry=None, validation_key=None, debug=False):
+        invalid = "Uninitialized"
         self.env = env
-        self.file_path = file_path
         self.debug = debug
         self.supported_extensions = (".safetensors", ".gguf")
+        self.model_entry = model_entry
+        self.validation_key = validation_key
+        self.active_fq_path = os.path.join(self.env.active_root, self.model_entry.get("model_path", invalid), self.model_entry.get("model_name", invalid))
+        self.vault_fq_path = os.path.join(self.env.vault_dir, self.model_entry.get("model_name", invalid))
+        self.download_fq_path = os.path.join(self.env.staging_cache, self.model_entry.get("model_name", invalid))
+        
+        self.active_fq_path = self.active_fq_path if os.path.exists(self.active_fq_path) else None
+        self.vault_fq_path  = self.vault_fq_path if os.path.exists(self.vault_fq_path) else None
+        self.download_fq_path = self.download_fq_path if os.path.exists(self.download_fq_path) else None
 
     def print_json(self, headers):
         output = json.dumps(headers, indent=4)
         print(output)
 
     def analyze(self):
-        return self.check_model_fq_path()
+        model_entry = self.check_model_fq_path()
+        model_entry.pop("size", None)
+        return model_entry
 
-    def check_active_model(self, model_subfolder, model_name):
-        self.file_path = os.path.join(self.env.active_root, model_subfolder, model_name)
-        return self.check_model_fq_path()
-
-    def check_vault_model(self, model_name):
-        sidecar_meta = None
-        self.file_path = os.path.join(self.env.vault_dir, model_name)
-
-        sidecar_path = self.file_path + self.env.sidecar_ext
-        if os.path.exists(sidecar_path):
-            with open(sidecar_path, 'r') as f:
-                sidecar_meta = json.load(f)
-
-        model_info = self.check_model_fq_path()
-
-        if sidecar_meta:
-            model_info.update({"sidecar_meta": sidecar_meta})
-
-        return model_info
-
-    def check_model_fq_path(self, file_path=None):
-        if file_path:
-            self.file_path = file_path
-        else:
-            file_path = self.file_path
+    def check_model_fq_path(self):
 
         model_entry = {
-            "fq_path": self.file_path,
             "valid": False,
             "status": "unchecked", 
             "error": None,
@@ -214,25 +201,34 @@ class LoadModel:
             "tensor_count": int(0),
             "metadata": {}
         }
-       
+        path_map = {
+            "active": self.active_fq_path,
+            "vault": self.vault_fq_path,
+            "download": self.download_fq_path
+            }
+
+        fq_path = path_map.get(self.validation_key, None)
+
+        model_entry.update({"fq_path": fq_path})
+
+        if not fq_path or not os.path.exists(fq_path):
+            model_entry["error"] = "file not found."
+            return model_entry
+        
         try:
-            if not os.path.exists(self.file_path):
-                 raise ValueError("File not found.")
+            model_entry["size"] = os.path.getsize(fq_path)
+            ext = Path(fq_path).suffix
 
-            model_entry["size"] = os.path.getsize(self.file_path)
-
-            ext = os.path.splitext(self.file_path)[1].lower()
-
-            if model_entry["size"] < 65536:
+            if model_entry["size"] < 1024:
                 if ext.endswith(self.supported_extensions):
                     raise ValueError("Not a tensor file.")
 
             # --- ROUTER LOGIC ---
             if ext == ".safetensors":
-                checker = SafetensorCheck(self.file_path, self.debug)
+                checker = SafetensorCheck(fq_path, self.debug)
                 model_entry = checker.verify(model_entry)
             elif ext == ".gguf":
-                checker = GgufCheck(self.file_path, self.debug)
+                checker = GgufCheck(fq_path, self.debug)
                 model_entry = checker.verify(model_entry)
             else:
                 if self.debug:

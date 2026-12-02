@@ -26,6 +26,7 @@ class SovereignManager:
     """The universal runtime management class. Routes CLI commands to the correct pipeline."""
     def __init__(self, banner=False):
         self.env = EnvironmentConfig(banner = banner)
+# region - Valid Commands
         self.valid_commands = [
             '--a',
             '--as',
@@ -43,11 +44,14 @@ class SovereignManager:
             '--query-metal-storage',
             '--scan-all',
             '--config',
-            '--rebuild-vault']
+            '--rebuild-vault',
+            '--gc-vault']
 
     def is_valid_command(self, command):
         return True if command in self.valid_commands else False
+# endregion
 
+# region - Command Execution
     def execute(self, args_list):
         start_time = datetime.now()
         print(f"[{start_time}] Command: {args_list}")
@@ -116,11 +120,15 @@ class SovereignManager:
             reply = LoadModel(self.env, clean_path, debug=True).analyze()
         elif self.command in ['--scan-workflow']:
             reply = WorkflowParser(self.env,args_list[1]).get_required_models()
+        elif self.command in ['--gc-vault']:
+            vm = VaultManager(self.env)
+            reply = vm.gc_vault()
         elif self.command in ['--rebuild-vault']:
             workflows_fq_path = os.path.join(self.env.comfy_ui_root, 'user/default/workflows') if len(args_list) < 2 else args_list[1]
+            print(f"{self.env.ico.get("INFO",__class__)} Analyzing workflows in '{workflows_fq_path}'")
             workflows_data = WorkflowEnumerator(env=self.env, workflow_root=workflows_fq_path).run()
             vm = VaultManager(self.env)
-            reply = vm.rebuild_vault(workflows_data=workflows_data, force=False)
+            reply = vm.rebuild_vault(workflows_data=workflows_data, force=True)
         elif self.command in ['--audit-model']:
             model_name = args_list[1] if argc > 1 else None
             workflows_fq_path = os.path.join(self.env.comfy_ui_root, 'user/default/workflows') if len(args_list) < 3 else args_list[2]
@@ -135,14 +143,16 @@ class SovereignManager:
             workflows_fq_path = os.path.join(self.env.comfy_ui_root, 'user/default/workflows') if len(args_list) < 2 else args_list[1]
             reply = WorkflowEnumerator(env=self.env, workflow_root=workflows_fq_path).run()
         elif self.command in ['--query-metal-storage','--scan-all']:
-            vault_info  = AnalyzeModelsFolder(self.env).run(True)
-            active_info = AnalyzeModelsFolder(self.env).run(False)
+            vault_info  = AnalyzeModelsFolder(self.env).run(vault=True)
+            active_info = AnalyzeModelsFolder(self.env).run(vault=False)
             reply = {"active_usage" : active_info["active_usage"],
                      "vault_usage" : vault_info["vault_usage"]}
         else:
             print(f"{self.env.ico.get("ERR",__class__)} Unrecognized command line '{self.command}'")
             reply = None
-        
+# endregion
+
+# region - Logging        
         # Don't bloat the log with these functions.
         if not self.command in ["--list-workflows", "--query-metal-storage"]:
             lines = []
@@ -162,5 +172,6 @@ class SovereignManager:
             with open(logfile_path, 'a') as f:
                 for l in lines:
                     f.write(l)
-        
+# endregion
+
         return reply
