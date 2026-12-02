@@ -61,8 +61,11 @@ class DeploymentPipeline:
                     response["vault"].append(model_entry["model_name"])
                     continue
                 else:
-                    # Don't set failed here.  We can still recover.
-                    print(f"{self.env.ico.get("ACT",__class__)} Error deploying from NanoVault.")
+                    # Vault file is valid, but deployment failed. This is a destination failure.
+                    print(f"{self.env.ico.get('ERR', __class__)} Error deploying '{model_entry['model_name']}' Copy from vault failed. Please check the destination path and permissions.")
+                    print(self.env.ico.sep(2))
+                    response["failed"].append(model_entry["model_name"])
+                    continue
 
             # File doesn't exist in vault. Not a failure yet.
             print(f"{self.env.ico.get('WRN',__class__)} Valid vault file not found.")
