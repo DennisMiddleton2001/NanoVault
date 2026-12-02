@@ -47,7 +47,7 @@ class VaultDatabase:
             }
         )
 
-    def update(self):
+    def update_vault(self):
         self.vault_data["vault_sequence"] += 1
         self.vault_data["vault_updated"] = str(datetime.now())
         self.write_vault_db()
@@ -74,80 +74,58 @@ class SidecarFile:
                 raise ValueError("model_name is required in the query payload.")
                 
             self.fq_vault_model_path = os.path.join(self.env.vault_dir, model_name)
-            self.fq_sidecar_path = os.path.join(self.env.vault_dir, f'{model_name}.{self.vault.hash_type}')
+            self.fq_sidecar_path     = os.path.join(self.env.vault_dir, f'{model_name}.{self.vault.hash_type}')
             
-            # Isolate inbound metadata
-            inbound_model_entry = model_entry
-
-            # Read sidecar and update, or instantiate new baseline
+            # The inbound model_entry should have at least a "model_name" key.
             if not self.read_sidecar_info():
-                # If we can't read the sidecar, initialize a new sidecar_info structure
                 self.sidecar_info = {
                     "vault_data": self.vault.vault_data,
-                    "model_entry": inbound_model_entry,
+                    "model_entry": model_entry,
                     "hash_value": None
                 }
+
+            # Validate vault_id in sidecar file against the vault database. If they don't match, raise an error.
+            sidecar_vault_id = self.get_sidecar_vault_id()
+            if sidecar_vault_id and sidecar_vault_id != self.vault.vault_data.get("vault_id"):
+                raise ValueError(f"Vault ID mismatch: Sidecar file vault_id '{sidecar_vault_id}' does not match Vault database vault_id '{self.vault.vault_data.get('vault_id')}'.")
 
         except Exception as e:
             raise ValueError(f"Error occurred while processing sidecar file: {e}")
 
-    def sidecar_exists(self):
-        return True if os.path.exists(self.fq_sidecar_path) else False
-
-    def model_exists(self):
-        return os.path.exists(self.fq_vault_model_path) if True else False
+#region Sidecar Operations
+    def get_sidecar_vault_id(self):
+        return self.sidecar_info.get("vault_data", {}).get("vault_id")
 
     def set_model_entry(self, model_entry):
-        if "model_entry" not in self.sidecar_info:
+        if not self.sidecar_info.get("model_entry", None):
             self.sidecar_info["model_entry"] = {}
         self.sidecar_info["model_entry"].update(model_entry)
 
-    def set_hash(self, hash_value):
-        self.sidecar_info["hash_value"] = hash_value
+    def remove_sizes(self):
+        if self.sidecar_info.get("model_entry", None):
+            self.sidecar_info["model_entry"].pop("active_size", None)
+            self.sidecar_info["model_entry"].pop("vault_size", None)
 
-    def get_hash(self):
-        return self.sidecar_info.get("hash_value", None)
+    def remove_tensor_metadata(self):
+        if self.sidecar_info.get("model_entry", None):
+            self.sidecar_info["model_entry"].pop("metadata", None)
 
     def get_model_name(self):
-        return self.sidecar_info.get("model_entry", {}).get("model_name", None)
+        return self.sidecar_info.get("model_entry", None)
+#endregion Model Entry Operations
 
-    def match_hash(self, hash_value):
-        return self.sidecar_info.get("hash_value") == hash_value
-
-    def read_sidecar_info(self):
-        try:
-            with open(self.fq_sidecar_path, "r") as f:
-                self.sidecar_info = json.load(f)
-        except Exception:
-            return False
-        return True
-
-    def delete_sidecar(self):
-        if os.path.exists(self.fq_sidecar_path):
-            os.remove(self.fq_sidecar_path)
-            self.vault.update()
-
-    def delete_model(self):
-        if os.path.exists(self.fq_vault_model_path):
-            os.remove(self.fq_vault_model_path)
-            self.vault.update()
-
-    def set_model_entry(self, model_entry):
-        if "model_entry" not in self.sidecar_info:
-            self.sidecar_info["model_entry"] = {}
-
-        self.sidecar_info["model_entry"].update(model_entry)
-        self.sidecar_info["model_entry"].pop("active_size", "0")
-        self.sidecar_info["model_entry"].pop("vault_size", "0")
-        
+# region Hash operations
     def set_hash(self, hash_value):
-        self.sidecar_info["hash_value"] = hash_value
+        self.sidecar_info.update({"hash_value" : hash_value})
 
     def get_hash(self):
         return self.sidecar_info.get("hash_value", None)
 
     def match_hash(self, hash_value):
-        return self.sidecar_info.get("hash_value") == hash_value
+        return self.sidecar_info.get("hash_value", None) == hash_value
+#endregion Hash operations
+
+# region Sidecar File Operations
 
     def read_sidecar_info(self):
         try:
@@ -155,14 +133,33 @@ class SidecarFile:
                 self.sidecar_info = json.load(f)
         except Exception:
             return False
-        
         return True
 
     def write_sidecar_info(self):
+        self.remove_sizes()
+        self.remove_tensor_metadata()
         try:
             with open(self.fq_sidecar_path, "w") as f:
                 json.dump(self.sidecar_info, f, indent=4)
         except Exception:
             return False
-        self.vault.update()
+        self.vault.update_vault()
         return True
+
+    def sidecar_exists(self):
+        return True if os.path.exists(self.fq_sidecar_path) else False
+
+    def delete_sidecar(self):
+        if os.path.exists(self.fq_sidecar_path):
+            os.remove(self.fq_sidecar_path)
+            self.vault.update_vault()
+
+    def model_exists(self):
+        return os.path.exists(self.fq_vault_model_path) if True else False
+
+    def delete_model(self):
+        if os.path.exists(self.fq_vault_model_path):
+            os.remove(self.fq_vault_model_path)
+            self.vault.update_vault()
+
+# endregion Sidecar File Operations
