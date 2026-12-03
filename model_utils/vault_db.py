@@ -125,7 +125,7 @@ class SidecarFile:
         return self.sidecar_info.get("hash_value", None) == hash_value
 #endregion Hash operations
 
-# region Sidecar File Operations
+# region Sidecar File System Operations
 
     def read_sidecar_info(self):
         try:
@@ -162,4 +162,4 @@ class SidecarFile:
             os.remove(self.fq_vault_model_path)
             self.vault.update_vault()
 
-# endregion Sidecar File Operations
+# endregion Sidecar File System Operations

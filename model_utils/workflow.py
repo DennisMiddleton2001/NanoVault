@@ -1,8 +1,7 @@
 import os
-import sys
 import json
-import posixpath
 from .vault_manager import VaultManager
+
 
 class WorkflowEnumerator:
     def __init__(self, env=None, workflow_root=None):
@@ -11,245 +10,331 @@ class WorkflowEnumerator:
         self.workflow_root = workflow_root
 
     def run(self):
-
-        all_workflows = list()
+        all_workflows = []
+        if not self.workflow_root or not os.path.isdir(self.workflow_root):
+            return all_workflows
 
         for root, _, files in os.walk(self.workflow_root):
-            workflow_entry = None
             files.sort(key=str.lower)
             for file in files:
-                if file.lower().endswith(".json"):
-
-                    fq_path = os.path.join(self.workflow_root, file)
-
-                    workflow_data = WorkflowParser(self.env, fq_path).get_required_models()
-
-                    worflow_entry = {
-                        "workflow_id" : workflow_data["id"],
-                        "revision"    : workflow_data["revision"],
-                        "name"        : file,
-                        "fq_path"     : fq_path,
-                        "active_size" : int(0),
-                        "vault_size"  : int(0),
-                        "models"      : workflow_data["model_list"]
-                    }
-
-                    for model_entry in workflow_data["model_list"]:
-                        worflow_entry["vault_size"] += model_entry.get("vault_size",0)
-                        worflow_entry["active_size"] += model_entry.get("active_size",0)  
-
-                    if workflow_data.get("id", None):
-                        all_workflows.append(worflow_entry)
-
-                else:
+                if not file.lower().endswith(".json"):
                     continue
-        
+
+                fq_path = os.path.join(root, file)
+                workflow_data = WorkflowParser(self.env, fq_path).get_required_models()
+
+                if not workflow_data.get("id"):
+                    continue
+
+                workflow_entry = {
+                    "workflow_id": workflow_data["id"],
+                    "revision": workflow_data["revision"],
+                    "name": file,
+                    "fq_path": fq_path,
+                    "active_size": 0,
+                    "vault_size": 0,
+                    "models": workflow_data["model_list"]
+                }
+
+                for model_entry in workflow_data["model_list"]:
+                    workflow_entry["vault_size"] += model_entry.get("vault_size", 0)
+                    workflow_entry["active_size"] += model_entry.get("active_size", 0)
+
+                all_workflows.append(workflow_entry)
+
         return all_workflows
-           
+
 
 class WorkflowParser:
-    def __init__(self, env=None, fq_path = None):
+    IGNORED_NODE_TYPES = {"MarkdownNote", "Note", "PrimitiveString"}
+
+    DEFAULT_NODE_TYPE_TO_FOLDER = {
+        "CheckpointLoaderSimple": "checkpoints",
+        "CheckpointLoader": "configs",
+        "CLIPVisionLoader": "clip_vision",
+        "CLIPLoader": "clip",
+        "CLIPLoaderGGUF": "text_encoders",
+        "DualCLIPLoader": "text_encoders",
+        "DualCLIPLoaderGGUF": "text_encoders",
+        "UNETLoader": "unet",
+        "UnetLoaderGGUF": "diffusion_models",
+        "VAELoader": "vae",
+        "LoraLoader": "loras",
+        "LoraLoaderModelOnly": "loras",
+        "ControlNetLoader": "controlnet",
+        "LatentUpscaleModelLoader": "upscale_models",
+        "LoadBackgroundRemovalModel": "background_removal",
+        "UpscaleModelLoader": "upscale_models",
+    }
+
+    def __init__(self, env=None, fq_path=None):
         self.fq_path = fq_path
-        self.valid_exts = ('.safetensors', '.ckpt', '.pt', '.pth', '.bin', '.gguf', '.onnx', '.sft')
         self.env = env
+        self.valid_exts = (
+            ".safetensors", ".ckpt", ".pt", ".pth",
+            ".bin", ".gguf", ".onnx", ".sft"
+        )
 
-        # Use known path mappings for ComfyUI node types to their respective model folders
-        self.NODE_TYPE_TO_FOLDER = {
-            "CheckpointLoaderSimple": "checkpoints",
-            "CheckpointLoader": "configs",
-            "CLIPVisionLoader": "clip_vision",
-            "CLIPLoader" : "clip",
-            "UNETLoader": "unet",
-            "VAELoader": "vae",
-            "LoraLoader": "loras",
-            "LoraLoaderModelOnly": "loras",
-            "ControlNetLoader": "controlnet",
-            "LatentUpscaleModelLoader": "upscale_models",
-            "LoadBackgroundRemovalModel": "background_removal",
-            "UpscaleModelLoader": "upscale_models"
-        }
-
-        # Load the workflow JSON file and add custom node type mappings.
-        model_path_map = os.path.join(".", "config_path_map.json")
-        if os.path.exists(model_path_map):
-            with open(model_path_map, 'r') as f:
-                try:
-                    custom_node_paths = json.load(f)
-                except:
-                    custom_node_paths = {}
-
-                if isinstance(custom_node_paths, dict):
-                        self.NODE_TYPE_TO_FOLDER.update(custom_node_paths)
+        self.NODE_TYPE_TO_FOLDER = dict(self.DEFAULT_NODE_TYPE_TO_FOLDER)
+        self._load_custom_path_mappings()
 
         try:
-            with open(self.fq_path, 'r') as f:
+            with open(self.fq_path, "r", encoding="utf-8") as f:
                 self.workflow = json.load(f)
-        except Exception as e:
+        except Exception:
             self.workflow = {}
 
         self.workflow_name = self.fq_path
-        self.id       = self.workflow.get("id", "")
+        self.id = self.workflow.get("id", "")
         self.revision = self.workflow.get("revision", "")
         if not self.id:
             self.workflow = {}
 
-        workflow_data = {
-            "id": self.id, 
-            "revision": self.revision, 
-            "workflow_name": self.workflow_name
-            }
         self.vault = VaultManager(self.env)
+
+    def _load_custom_path_mappings(self):
+        model_path_map = os.path.join(".", "config_path_map.json")
+        if not os.path.exists(model_path_map):
+            return
+        try:
+            with open(model_path_map, "r", encoding="utf-8") as f:
+                custom_node_paths = json.load(f)
+            if isinstance(custom_node_paths, dict):
+                self.NODE_TYPE_TO_FOLDER.update(custom_node_paths)
+        except Exception:
+            pass
+
+    def _is_model_filename(self, val):
+        if not isinstance(val, str) or "\n" in val:
+            return False
+        return val.strip().lower().endswith(self.valid_exts)
+
+    def _build_subgraph_map(self):
+        """Returns {subgraph_id: full_subgraph_dict} from both ComfyUI locations."""
+        subgraph_map = {}
+
+        definitions = self.workflow.get("definitions") or {}
+        for sg in definitions.get("subgraphs") or []:
+            sg_id = sg.get("id")
+            if sg_id:
+                subgraph_map[sg_id] = sg
+
+        extra_subgraphs = (
+            self.workflow.get("extra", {}).get("ds", {}).get("subgraphs") or []
+        )
+        for sg in extra_subgraphs:
+            sg_id = sg.get("id")
+            if sg_id and sg_id not in subgraph_map:
+                subgraph_map[sg_id] = sg
+
+        return subgraph_map
+
+    def _extract_outer_widget_map(self, node):
+        """Maps input/widget names to their selected values on a subgraph wrapper node."""
+        named = {}
+
+        # Prefer widgets_values_named when present
+        widgets_named = node.get("widgets_values_named")
+        if isinstance(widgets_named, dict):
+            named.update(widgets_named)
+
+        # Fallback: align widget-bearing inputs with positional widgets_values
+        widgets_values = node.get("widgets_values")
+        if isinstance(widgets_values, list):
+            widget_inputs = [
+                inp for inp in (node.get("inputs") or [])
+                if isinstance(inp, dict) and inp.get("widget")
+            ]
+            for inp, val in zip(widget_inputs, widgets_values):
+                inp_name = inp.get("name") or (inp.get("widget") or {}).get("name")
+                if inp_name and inp_name not in named:
+                    named[inp_name] = val
+
+        return named
+
+    def _resolve_subgraph_overrides(self, outer_node, subgraph_def):
+        """
+        Traces outer subgraph combo-box selections down to inner node IDs.
+        Returns {str(inner_node_id): [override_model_filename, ...]}.
+        """
+        overrides = {}
+        outer_values = self._extract_outer_widget_map(outer_node)
+        if not outer_values:
+            return overrides
+
+        # Build link lookup inside the subgraph (supports both dict links and list links)
+        link_targets = {}
+        for link in subgraph_def.get("links") or []:
+            if isinstance(link, dict):
+                lid = link.get("id")
+                tid = link.get("target_id")
+                if lid is not None and tid is not None:
+                    link_targets[lid] = str(tid)
+            elif isinstance(link, list) and len(link) >= 4:
+                link_targets[link[0]] = str(link[3])
+
+        # 1. Trace via subgraph["inputs"] -> linkIds -> target_id
+        for sg_input in subgraph_def.get("inputs") or []:
+            inp_name = sg_input.get("name")
+            if inp_name not in outer_values:
+                continue
+            val = outer_values[inp_name]
+            if not self._is_model_filename(val):
+                continue
+
+            norm_val = val.strip().replace("\\", "/")
+            link_ids = sg_input.get("linkIds") or sg_input.get("links") or []
+            for lid in link_ids:
+                target_id = link_targets.get(lid)
+                if target_id:
+                    overrides.setdefault(target_id, []).append(norm_val)
+
+        # 2. Trace via properties.proxyWidgets (e.g. [["73", "clip_name"], ...])
+        props = outer_node.get("properties") or {}
+        for proxy in props.get("proxyWidgets") or []:
+            if isinstance(proxy, (list, tuple)) and len(proxy) >= 2:
+                inner_id, widget_name = str(proxy[0]), proxy[1]
+                val = outer_values.get(widget_name)
+                if self._is_model_filename(val):
+                    norm_val = val.strip().replace("\\", "/")
+                    overrides.setdefault(inner_id, []).append(norm_val)
+
+        return overrides
+
+    def _extract_node_models(self, node, override_models=None):
+        """Extracts all model filenames from a concrete node, preferring subgraph overrides."""
+        if override_models:
+            return list(override_models)
+
+        found = []
+        widgets = node.get("widgets_values")
+        if isinstance(widgets, list):
+            for val in widgets:
+                if self._is_model_filename(val):
+                    found.append(val.strip().replace("\\", "/"))
+        elif isinstance(widgets, dict):
+            for val in widgets.values():
+                if self._is_model_filename(val):
+                    found.append(val.strip().replace("\\", "/"))
+
+        if not found:
+            widgets_named = node.get("widgets_values_named")
+            if isinstance(widgets_named, dict):
+                for val in widgets_named.values():
+                    if self._is_model_filename(val):
+                        found.append(val.strip().replace("\\", "/"))
+
+        return found
+
+    def get_workflow_model_list(self):
+        models_found = []
+        subgraph_map = self._build_subgraph_map()
+
+        def traverse_nodes(nodes, overrides=None, visited_subgraphs=None):
+            if not nodes:
+                return
+            overrides = overrides or {}
+            visited_subgraphs = visited_subgraphs or set()
+
+            for node in nodes:
+                if not isinstance(node, dict):
+                    continue
+
+                node_type = node.get("type")
+                if not node_type or node_type in self.IGNORED_NODE_TYPES:
+                    continue
+
+                # Recursive case: subgraph UUID node
+                if node_type in subgraph_map:
+                    if node_type in visited_subgraphs:
+                        continue
+                    sg_def = subgraph_map[node_type]
+                    child_overrides = self._resolve_subgraph_overrides(node, sg_def)
+                    traverse_nodes(
+                        sg_def.get("nodes") or [],
+                        overrides=child_overrides,
+                        visited_subgraphs=visited_subgraphs | {node_type},
+                    )
+                    continue
+
+                node_id = str(node.get("id", ""))
+                node_models = self._extract_node_models(node, overrides.get(node_id))
+                if not node_models:
+                    continue
+
+                node_props = node.get("properties") or {}
+                prop_models = node_props.get("models") or []
+
+                for model_name in node_models:
+                    model_url = ""
+                    model_path = None
+
+                    for prop_entry in prop_models:
+                        prop_name = (prop_entry.get("name") or "").replace("\\", "/")
+                        if prop_name == model_name:
+                            model_url = prop_entry.get("url") or ""
+                            model_path = prop_entry.get("directory")
+                            break
+
+                    if not model_path:
+                        model_path = self.NODE_TYPE_TO_FOLDER.get(node_type, "")
+
+                    models_found.append({
+                        "node_type": node_type,
+                        "model_name": model_name,
+                        "model_path": model_path,
+                        "model_url": model_url,
+                    })
+
+        root_nodes = list(self.workflow.get("nodes") or [])
+        extra_subgraphs = (
+            self.workflow.get("extra", {}).get("ds", {}).get("subgraphs") or []
+        )
+        for sg in extra_subgraphs:
+            if "id" not in sg:
+                root_nodes.extend(sg.get("nodes") or [])
+
+        traverse_nodes(root_nodes)
+
+        # Deduplicate preserving order
+        unique_models = []
+        seen = set()
+        for model in models_found:
+            sig = f"{model['model_path']}/{model['model_name']}"
+            if sig not in seen:
+                seen.add(sig)
+                unique_models.append(model)
+
+        return unique_models
 
     def get_required_models(self):
         workflow_data = {
             "id": self.id,
             "revision": self.revision,
             "workflow_name": self.workflow_name,
-            "model_list": self.get_workflow_model_list()
+            "model_list": self.get_workflow_model_list(),
         }
 
         for model_entry in workflow_data["model_list"]:
-            # If model path is NOT in the workflow, detect via the node type and assign the folder.
-            if model_entry["model_path"] is None or model_entry["model_path"] == "":
-                model_entry.update({"model_path" : self.NODE_TYPE_TO_FOLDER.get(model_entry["node_type"])})
-            n = model_entry.get("model_name", "")
+            node_type = model_entry.get("node_type")
+            model_path = model_entry.get("model_path")
 
-            if model_entry["model_path"] is None or model_entry["model_path"] == "":
-                """
-                IMPORTANT:
-                    If the model path is still None or empty after checking the NODE_TYPE_TO_FOLDER mappings,
-                    it means that the node type is not recognized and there is no folder specified for it in
-                    the workflow. In this case, we should log a warning to inform the user that the model path 
-                    is missing and suggest either updating the workflow.json or manually adding a mapping for the 
-                    node type in 'config_path_map.json' so it works correctly. This is crucial for ensuring that the 
-                    model can be located and managed properly.
-                """
-                print(f"{self.env.ico.get('WRN')}Warning: Model '{n}' in custom node type '{model_entry["node_type"]}' has no model path. Update your workflow or add a mapping in 'config_path_map.json' to avoid this warning.")
+            if not isinstance(model_path, str) or not model_path.strip():
+                model_path = self.NODE_TYPE_TO_FOLDER.get(node_type) if node_type else None
+                model_entry["model_path"] = model_path
+
+            if not isinstance(model_path, str) or not model_path.strip():
+                n = model_entry.get("model_name", "")
+                warn_icon = self.env.ico.get("WRN", "")
+                print(
+                    f"{warn_icon}Warning: Model '{n}' in custom node type '{node_type}' "
+                    f"has no model path. Update your workflow or add a mapping in "
+                    f"'config_path_map.json' to avoid this warning."
+                )
                 continue
 
-            sizes =self.vault.get_sizes(model_entry=model_entry)
-            model_entry.update({"active_size" : sizes.get("active_size", 0)})
-            model_entry.update({"vault_size"  : sizes.get("vault_size", 0)})
+            sizes = self.vault.get_sizes(model_entry=model_entry)
+            model_entry["active_size"] = sizes.get("active_size", 0)
+            model_entry["vault_size"] = sizes.get("vault_size", 0)
 
-        if not len(workflow_data["model_list"]):
-            # It's possible, but could be parsing bug - keep an eye on it.
-            # print(f"{self.env.ico.get("WRN")}No models found in '{self.fq_path}' - report if this is a bug.")
-            pass
-        
         return workflow_data
-
-    def get_workflow_model_list(self):
-        models_found = []
-        VALID_EXTENSIONS = ('.safetensors', '.pt', '.ckpt', '.bin')
-
-        # 1. Build the subgraph lookup map from BOTH potential ComfyUI locations
-        subgraph_map = {}
-        
-        definitions = self.workflow.get("definitions", {})
-        for sg in definitions.get("subgraphs", []):
-            subgraph_map[sg["id"]] = sg.get("nodes", [])
-            
-        extra_subgraphs = self.workflow.get("extra", {}).get("ds", {}).get("subgraphs", [])
-        for sg in extra_subgraphs:
-            sg_id = sg.get("id")
-            if sg_id:
-                subgraph_map[sg_id] = sg.get("nodes", [])
-
-        ''' The completely autonomous & DEFENSIVE recursive harvester
-            In order to truly understand recursion, you must first 
-            understand - RECURSION.
-        '''
-        def traverse_nodes(nodes):
-            if not nodes:
-                return
-                
-            for node in nodes:
-                node_type = node.get("type")
-
-                # Block pure text nodes from being scanned for extensions
-                if node_type in {"MarkdownNote", "Note", "PrimitiveString"}:
-                    continue
-
-                # Recursive Case: The node 'type' is actually a Subgraph UUID
-                if node_type in subgraph_map:
-                    traverse_nodes(subgraph_map[node_type])
-                    continue
-
-                model_name = None
-                model_url = ''
-                model_path = None
-                
-                # DEFENSIVE: Protect against "widgets_values": null in JSON
-                widgets = node.get("widgets_values")
-                
-                if not widgets: 
-                    widgets = []
-                    
-                # Extraction Strategy: Scan untyped widget arrays 
-                for val in widgets:
-                    if isinstance(val, str) and val.endswith(VALID_EXTENSIONS):
-                        if '\n' in val:
-                            continue
-                        model_name = val.replace('\\', '/')
-                        break 
-                
-                # Fallback check inside named widgets
-                if not model_name:
-                    # DEFENSIVE: Protect against "widgets_values_named": null
-                    widgets_named = node.get("widgets_values_named")
-                    if not widgets_named:
-                        widgets_named = {}
-                        
-                    for key, val in widgets_named.items():
-                        if isinstance(val, str) and val.endswith(VALID_EXTENSIONS):
-                            if '\n' in val:
-                                continue
-                            model_name = val.replace('\\', '/')
-                            break
-
-                if model_name:
-                    # Search the node's properties for the URL and Target Directory
-                    node_props = node.get("properties") or {}
-                    prop_models = node_props.get("models") or []
-                    
-                    for model_entry in prop_models:
-                        # Normalize the property name just in case it also has Windows slashes
-                        prop_name = model_entry.get("name", "").replace('\\', '/')
-                        
-                        if prop_name == model_name:
-                            model_url = model_entry.get("url") or ''
-                            model_path = model_entry.get("directory")
-                            break
-
-                    # If the node didn't provide a directory, fallback to your master dictionary
-                    if not model_path:
-                        # Safely call self.NODE_TYPE_TO_FOLDER just in case it's missing
-                        folder_map = getattr(self, 'NODE_TYPE_TO_FOLDER', {})
-                        model_path = folder_map.get(node_type, "")
-
-                    models_found.append({
-                        "node_type": node_type,
-                        "model_name": model_name,
-                        "model_path": model_path,
-                        "model_url": model_url
-                    })
-
-        # 3. Kick off the scan using main canvas + any unmapped extra subgraph nodes
-        root_nodes = self.workflow.get("nodes", [])
-        for sg in extra_subgraphs:
-            if "id" not in sg:
-                root_nodes.extend(sg.get("nodes", []))
-
-        traverse_nodes(root_nodes)
-
-        # 4. Deduplicate the final list to optimize spot instance downloads
-        unique_models = []
-        seen_models = set()
-
-        for model in models_found:
-            file_signature = f"{model['model_path']}/{model['model_name']}"
-            if file_signature not in seen_models:
-                seen_models.add(file_signature)
-                unique_models.append(model)
-
-        return unique_models

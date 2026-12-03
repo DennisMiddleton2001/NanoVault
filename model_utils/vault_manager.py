@@ -243,11 +243,9 @@ class VaultManager:
             try:
                 os.remove(source_fq_path)
             except Exception as e:
-                print(f"{self.env.ico.get('WRN',__class__)} Could not remove source file after move: {e}")
-
-        print(f"{self.env.ico.get('ACT',__class__)} Writing NanoVault metadata.")
+                print(f"{self.env.ico.get('WRN',__class__)} Could not remove '{source_fq_path}' after move: {e}")
                 
-        print(f"{self.env.ico.get('BOX',__class__)} File secured in NanoVault.")
+        print(f"{self.env.ico.get('BOX',__class__)} File '{source_fq_path}' secured in NanoVault.")
         return True
 
     def deploy_from_vault(self, model_entry):

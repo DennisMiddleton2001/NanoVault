@@ -33,7 +33,6 @@ class SovereignManager:
             '--t',
             '--i',
             '--e',
-            '--s',
             '--single-add',
             '--model',
             '--scan-active',
@@ -117,7 +116,7 @@ class SovereignManager:
                 reply = DeploymentPipeline(self.env,workflow_data).run()
         elif self.command in ['--model']:
             print(f"{self.env.ico.get("INFO",__class__)} Analyzing '{clean_path}'")
-            reply = LoadModel(self.env, clean_path, debug=True).analyze()
+            reply = LoadModel(self.env, {"model_fq_path": clean_path}, validation_key="fq_path", debug=True).analyze()
         elif self.command in ['--scan-workflow']:
             reply = WorkflowParser(self.env,args_list[1]).get_required_models()
         elif self.command in ['--gc-vault']:

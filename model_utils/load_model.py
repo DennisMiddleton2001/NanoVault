@@ -177,7 +177,7 @@ class LoadModel:
         self.active_fq_path = os.path.join(self.env.active_root, self.model_entry.get("model_path", invalid), self.model_entry.get("model_name", invalid))
         self.vault_fq_path = os.path.join(self.env.vault_dir, self.model_entry.get("model_name", invalid))
         self.download_fq_path = os.path.join(self.env.staging_cache, self.model_entry.get("model_name", invalid))
-        
+        self.model_fq_path = self.model_entry.get("model_fq_path", None)        
         self.active_fq_path = self.active_fq_path if os.path.exists(self.active_fq_path) else None
         self.vault_fq_path  = self.vault_fq_path if os.path.exists(self.vault_fq_path) else None
         self.download_fq_path = self.download_fq_path if os.path.exists(self.download_fq_path) else None
@@ -204,12 +204,20 @@ class LoadModel:
         path_map = {
             "active": self.active_fq_path,
             "vault": self.vault_fq_path,
-            "download": self.download_fq_path
+            "download": self.download_fq_path,
+            "fq_path": self.model_fq_path
             }
 
-        fq_path = path_map.get(self.validation_key, None)
-
-        model_entry.update({"fq_path": fq_path})
+        fq_path = Path(path_map.get(self.validation_key, None))
+        
+        if self.validation_key == "fq_path":
+            temp_model_entry ={
+                "name": f"{fq_path.name}{fq_path.stem}",
+                "model_path": f"{fq_path.parent}",
+                "fq_path": f"{fq_path}"
+                }
+            temp_model_entry.update(model_entry)
+            model_entry = temp_model_entry
 
         if not fq_path or not os.path.exists(fq_path):
             model_entry["error"] = "file not found."
