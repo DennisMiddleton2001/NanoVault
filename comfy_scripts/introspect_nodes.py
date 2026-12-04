@@ -55,4 +55,4 @@ if __name__ == "__main__":
     folder_map = build_node_folder_map()
     
     with open(os.path.join(os.path.dirname(__file__), "../NanoVault/node_folder_map.json"), "w") as f:
-        json.dump(build_node_folder_map(), f, indent=4)
+        json.dump(build_node_folder_map(), f, indent=2)

@@ -57,7 +57,7 @@ args = sys.argv
 del args[0]
 argc = len(sys.argv)
 
-mgr = SovereignManager(banner=True)
+mgr = SovereignManager(banner=True, version="1.3.1")
 if len(args) and mgr.is_valid_command(args[0]):
     results = mgr.execute(args)
     print(json.dumps(results, indent = 2))

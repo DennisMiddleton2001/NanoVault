@@ -16,6 +16,7 @@ from model_utils.nano_arch import SovereignManager
 
 app = FastAPI(title="NanoVault Sanctuary")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+config_file = "config.json"
 
 # Ensures only one command redirects process-level stdout/stderr FDs at a time
 _stream_fd_lock = threading.Lock()
@@ -23,7 +24,7 @@ _stream_fd_lock = threading.Lock()
 
 def get_host():
     try:
-        with open("config.json") as f:
+        with open(config_file) as f:
             env = json.load(f)
     except Exception:
         env = None
@@ -64,7 +65,7 @@ async def favicon():
 
 @app.get("/api/config/workflow-path")
 async def get_workflow_path():
-    config_path = os.path.join(BASE_DIR, "config.json")
+    config_path = os.path.join(BASE_DIR, config_file)
     if not os.path.exists(config_path):
         return JSONResponse(status_code=404, content={"status": "ERROR", "message": "config.json not found"})
     try:
@@ -226,6 +227,20 @@ async def execute_command_stream(request: Request):
 if __name__ == "__main__":
     port = 8000
     host_id = "127.0.0.1"
+    version = None
+    try:
+        version = open(os.path.join(".",".ver", "version.txt"), 'r', encoding="utf-8").read()
+    except Exception as e:
+        version = f"Unknown - {e.args}"
+        print(e)
+
+    # If first run, this will create a blank config.json.
+    mgr = SovereignManager(version=version)
+    results = mgr.execute(["--config"])
+    if results["message"].find("invalid") > -1:
+        print(f"\n{mgr.env.ico.icons["ERR"]} Invalid 'config.json' file run 'python config_ui.py' to resolve.\n")
+        sys.exit(0)
+    mgr = None
 
     try:
         print(f"[SYSTEM INIT] Sovereign Gateway online. Binding to {host_id}:{port}")

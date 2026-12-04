@@ -30,7 +30,7 @@ class VaultDatabase:
     def write_vault_db(self):
         try:
             with open(self.vault_db_path, "w") as f:
-                json.dump(self.vault_data, f, indent=4)
+                json.dump(self.vault_data, f, indent=2)
         except Exception as e:
             print(f"{e}")
             return False
@@ -140,7 +140,7 @@ class SidecarFile:
         self.remove_tensor_metadata()
         try:
             with open(self.fq_sidecar_path, "w") as f:
-                json.dump(self.sidecar_info, f, indent=4)
+                json.dump(self.sidecar_info, f, indent=2)
         except Exception:
             return False
         self.vault.update_vault()

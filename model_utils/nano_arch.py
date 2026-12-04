@@ -24,8 +24,8 @@ from .vault_manager import VaultManager
 
 class SovereignManager:
     """The universal runtime management class. Routes CLI commands to the correct pipeline."""
-    def __init__(self, banner=False):
-        self.env = EnvironmentConfig(banner = banner)
+    def __init__(self, banner=False, version=None):
+        self.env = EnvironmentConfig(banner = banner, version=version)
 # region - Valid Commands
         self.valid_commands = [
             '--a',

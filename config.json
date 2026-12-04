@@ -1,12 +1,25 @@
 {
   "application": "NanoVault",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "paths": {
-    "comfy_ui_root": "",
-    "vault_dir": "",
-    "staging_cache": ""
+    "comfy_ui_root": "/home/darth-tedious/.sovereign-ai/ComfyUI",
+    "vault_dir": "/run/media/darth-tedious/5eb65f8c-6e86-46ab-beaa-c2bec31b620c/model_vault",
+    "staging_cache": "/mnt/nvme-storage/download_cache"
   },
   "fast_hash": true,
   "tokens": {},
-  "exclude_from_purge": []
+  "exclude_from_purge": [
+    "MiniMax_H3_Ref2VA_pruned_int8_convrot.safetensors",
+    "fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors",
+    "krea2_turbo_fp8_scaled.safetensors",
+    "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+    "minimax_h3_image_pruned_int8_convrot.safetensors",
+    "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+    "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+    "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "qwen_image_2512_fp8_e4m3fn.safetensors",
+    "qwen_image_edit_2511_bf16.safetensors",
+    "qwen_image_fp8_e4m3fn.safetensors",
+    "wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors"
+  ]
 }

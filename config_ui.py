@@ -231,10 +231,10 @@ class ServerFolderDialog:
         self.dialog.close()
 
 class NanoVaultConfigApp:
-    def __init__(self):
+    def __init__(self, version=None):
         self.is_validated = True
         self.model_data = []
-
+        self.version = version
         self.comfyui_path = detect_comfyui_path()
         self.download_cache_path = DEFAULT_CACHE_DIR
         self.nanovault_path = DEFAULT_NANOVAULT_DIR
@@ -480,7 +480,7 @@ class NanoVaultConfigApp:
         self.update_lock_counter()
     
     def load_config(self):
-      env_mgr = EnvironmentConfig()
+      env_mgr = EnvironmentConfig(version=self.version)
       if not env_mgr:
         return
       try:
@@ -585,7 +585,14 @@ class NanoVaultConfigApp:
 
 @ui.page("/")
 def main():
-    NanoVaultConfigApp()
+    version_path = os.path.join(".",".ver", "version.txt")
+    try:
+        version = open(version_path, 'r', encoding="utf-8").read()
+    except Exception as e:
+        version = f"Missing or invalid '{version_path}' {e.args}"
+        print(e)
+
+    NanoVaultConfigApp(version=version)
 
 
 if __name__ == "__main__":

@@ -9,18 +9,16 @@ from .log_icons import LogIcons
 
 class EnvironmentConfig:
     """Manages system paths, environment states, and API credentials."""
-    def __init__(self, env_path = "config.json", banner=False):
+    def __init__(self, env_path = "config.json", banner=False, version=None):
         config_error = False
-        #############################################################
-        self.version = "1.2.1"
-        #############################################################
+        self.version = version
         self.ico = LogIcons()
         self.env_path = env_path
 
         json_path = os.path.expanduser(os.path.join(".",env_path))
         try:
             self.env_path = env_path
-            env = self.get_config(self.env_path)
+            env = self.get_config()
             paths = env.get("paths")
             self.comfy_ui_root = os.path.expanduser(paths.get('comfy_ui_root'))
             self.active_root   = os.path.expanduser(os.path.join(self.comfy_ui_root, 'models'))
@@ -66,6 +64,7 @@ class EnvironmentConfig:
 
             default_env = {
                 "application": "NanoVault",
+                "version" : self.version,
                 "paths": {
                     "comfy_ui_root": "",
                     "vault_dir": "",
@@ -76,13 +75,22 @@ class EnvironmentConfig:
                 "exclude_from_purge": []
             }
 
-            print(f"{self.ico.get('WRN')} Writing empty config.json")
+            print(f"{self.ico.get('WRN')} Writing empty 'config.json'")
             try:
                 with open(self.env_path, "w", encoding="utf-8") as f:
                     json.dump(default_env, f, indent=2)
                 env = default_env
             except Exception as e:
                 print(e)
+
+        #Upgrade version if we notice it's out of date.
+        if env.get("version", None) != self.version:
+            env.update({"version" : self.version})
+            try:
+                with open(self.env_path,"w") as f:
+                    json.dump(env, f, indent=2)
+            except Exception as e:
+                print(f"Unable to update '{self.env_path}' - {e.args}")
 
         return env
 
@@ -119,7 +127,8 @@ class EnvironmentConfig:
         return config
 
     def print_config(self):
-        print(f"NanoArch Configuration")
+        print(f"\nNanoVault Configuration (v.{self.version})")
+        
         print(self.ico.sep(0))
         print(f"CONFIG : '{self.env_path}'\n")
         config_error = False

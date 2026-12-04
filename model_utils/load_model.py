@@ -183,7 +183,7 @@ class LoadModel:
         self.download_fq_path = self.download_fq_path if os.path.exists(self.download_fq_path) else None
 
     def print_json(self, headers):
-        output = json.dumps(headers, indent=4)
+        output = json.dumps(headers, indent=2)
         print(output)
 
     def analyze(self):

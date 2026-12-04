@@ -47,7 +47,7 @@ def main():
         converted_data = convert_paths(data, args.platform)
         
         with open(args.output, 'w', encoding='utf-8') as f:
-            json.dump(converted_data, f, indent=4)
+            json.dump(converted_data, f, indent=2)
             
         print(f"Station! Conversion successful. Data aligned for platform '{args.platform}' and secured at: {args.output}")
         
