@@ -74,15 +74,28 @@ function Test-CompatiblePython([string]$ExePath) {
     if (-not (Test-Path $ExePath) -and -not (Get-Command $ExePath -ErrorAction SilentlyContinue)) {
         return $false
     }
-    & $ExePath -c "import sys; sys.exit(0 if sys.version_info >= ($RequiredPythonMajor, $RequiredPythonMinor) else 1)" 2>$null
-    return ($LASTEXITCODE -eq 0)
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $ExePath -c "import sys; sys.exit(0 if sys.version_info >= ($RequiredPythonMajor, $RequiredPythonMinor) else 1)" 2>$null
+        return ($LASTEXITCODE -eq 0)
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
 }
 
 function Find-CompatiblePython {
     # Prefer py launcher for the requested version (handles side-by-side 3.11 + 3.12 installs)
     if (Get-Command py -ErrorAction SilentlyContinue) {
-        $pyExe = (& py "-$PythonVersion" -c "import sys; print(sys.executable)" 2>$null)
-        if ($LASTEXITCODE -eq 0 -and $pyExe) {
+        $prevPref = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $pyExe = (& py "-$PythonVersion" -c "import sys; print(sys.executable)" 2>$null)
+            $pyExit = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevPref
+        }
+        if ($pyExit -eq 0 -and $pyExe) {
             $pyExe = ($pyExe | Select-Object -First 1).Trim()
             if (Test-CompatiblePython $pyExe) {
                 return $pyExe
@@ -91,9 +104,10 @@ function Find-CompatiblePython {
     }
 
     foreach ($cmd in @("python", "python3")) {
-        $found = Get-Command $cmd -ErrorAction SilentlyContinue
-        if ($found -and (Test-CompatiblePython $found.Source)) {
-            return $found.Source
+        foreach ($found in @(Get-Command $cmd -CommandType Application -All -ErrorAction SilentlyContinue)) {
+            if ($found -and $found.Source -and (Test-CompatiblePython $found.Source)) {
+                return $found.Source
+            }
         }
     }
 
@@ -162,7 +176,7 @@ function Setup-VenvAndDeps([string]$PythonExe) {
 function Show-LaunchInstructions {
     Write-Host ""
     Write-Host "====================================================================" -ForegroundColor Green
-    Write-Host "  $AppName v$Version — Installation Complete" -ForegroundColor Green
+    Write-Host "  $AppName v$Version - Installation Complete" -ForegroundColor Green
     Write-Host "====================================================================" -ForegroundColor Green
     Write-Host ""
     Write-Host "To configure the application:"
