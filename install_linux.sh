@@ -5,7 +5,7 @@ APP_NAME="NanoVault Sanctuary"
 VERSION="1.3.0"
 REQUIRED_PYTHON_MAJOR=3
 REQUIRED_PYTHON_MINOR=10
-VENV_DIR=".venv"
+VENV_DIR="venv"
 
 info()  { printf "\033[1;36m[INFO]\033[0m %s\n" "$*"; }
 warn()  { printf "\033[1;33m[WARN]\033[0m %s\n" "$*"; }
