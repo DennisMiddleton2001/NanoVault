@@ -58,7 +58,7 @@ class TrimPipeline:
             # We have an active copy, but no vault file.
             print(f"{self.env.ico.get('ALRT',__class__)} '{model_entry['model_name']}' Not found in NanoVault.")
             print(f"{self.env.ico.get('INFO',__class__)} Securing in NanoVault.")
-            if not self.vault.ingest_to_vault(model_entry=model_entry, delete_source=True):
+            if not self.vault.ingest_to_vault(model_entry=model_entry, validation_key="active", delete_source=True):
                 print(f"{self.env.ico.get('ERR',__class__)} Unable to secure in NanoVault.")
                 response["failed"].append(model_entry['model_name'])
                 print(self.env.ico.sep(2))

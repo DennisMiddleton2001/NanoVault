@@ -107,7 +107,7 @@ class DeploymentPipeline:
 
             # Skip vault ingest if spot install.
             if not self.spot_install:
-                if not self.vault.ingest_to_vault(model_entry=model_entry,delete_source=True):
+                if not self.vault.ingest_to_vault(model_entry=model_entry, validation_key="download", delete_source=True):
                     print(f"{self.env.ico.get("ERR",__class__)} Ingestion failed.")
                     response["failed"].append(model_entry["model_name"])
                     print(self.env.ico.sep(2))

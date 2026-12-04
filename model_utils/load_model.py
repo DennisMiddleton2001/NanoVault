@@ -188,7 +188,7 @@ class LoadModel:
 
     def analyze(self):
         model_entry = self.check_model_fq_path()
-        model_entry.pop("size", None)
+        #model_entry.pop("size", None)
         return model_entry
 
     def check_model_fq_path(self):
@@ -210,14 +210,13 @@ class LoadModel:
 
         fq_path = Path(path_map.get(self.validation_key, None))
         
-        if self.validation_key == "fq_path":
-            temp_model_entry ={
-                "name": f"{fq_path.name}{fq_path.stem}",
-                "model_path": f"{fq_path.parent}",
-                "fq_path": f"{fq_path}"
-                }
-            temp_model_entry.update(model_entry)
-            model_entry = temp_model_entry
+        temp_model_entry ={
+            "name": f"{fq_path.name}{fq_path.stem}",
+            "model_path": f"{fq_path.parent}",
+            "fq_path": f"{fq_path}"
+            }
+        temp_model_entry.update(model_entry)
+        model_entry.update(temp_model_entry)
 
         if not fq_path or not os.path.exists(fq_path):
             model_entry["error"] = "file not found."

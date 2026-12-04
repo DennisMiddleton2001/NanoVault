@@ -197,7 +197,7 @@ class VaultManager:
         except Exception:
             pass
 
-    def ingest_to_vault(self, model_entry=None, workflow_entry=None, delete_source=True):
+    def ingest_to_vault(self, model_entry=None, workflow_entry=None, validation_key=None, delete_source=True):
         self.workflow_entry = workflow_entry
         model_path = model_entry.get("model_path")
         model_name = model_entry.get("model_name")
@@ -205,7 +205,7 @@ class VaultManager:
         model_url  = model_entry.get("model_url", "")
         
         print(f"{self.env.ico.get('ACT',__class__)} Validating tensor data.")
-        loaded_model = self.validate_file_structure(model_entry=model_entry, validation_key="active")
+        loaded_model = self.validate_file_structure(model_entry=model_entry, validation_key=validation_key)
         if not loaded_model['valid']:
             #Try download cache as second choice.
             loaded_model = self.validate_file_structure(model_entry=model_entry, validation_key="download")

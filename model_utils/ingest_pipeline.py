@@ -58,7 +58,7 @@ class IngestPipeline:
                 continue
 
             # If not, ingest the model into the NanoVault without deleting the source file.
-            if not self.vault.ingest_to_vault(model_entry=model_entry, delete_source=False):
+            if not self.vault.ingest_to_vault(model_entry=model_entry, validation_key="active", delete_source=False):
                 print(f"{self.env.ico.get('BOX',__class__)} Ingest failure.")
                 response['failed'].append(model_entry["model_name"])
                 print(self.env.ico.sep(2))
