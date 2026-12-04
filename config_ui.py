@@ -583,4 +583,8 @@ def main():
 
 
 if __name__ == "__main__":
-    ui.run(title="NanoVault Config Console", host="0.0.0.0", port=8080, reload=False)
+    try:
+        ui.run(title="NanoVault Config Console", host="0.0.0.0", port=8080, reload=False)
+    except KeyboardInterrupt:
+        print("\nCTRL+C Pressed - Configuration has NOT been saved.\n")
+        app.shutdown()
