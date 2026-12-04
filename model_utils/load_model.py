@@ -209,10 +209,9 @@ class LoadModel:
             }
 
         fq_path = Path(path_map.get(self.validation_key, None))
-        
+
         temp_model_entry ={
-            "name": f"{fq_path.name}{fq_path.stem}",
-            "model_path": f"{fq_path.parent}",
+            "model_name": f"{fq_path.name}",
             "fq_path": f"{fq_path}"
             }
         temp_model_entry.update(model_entry)

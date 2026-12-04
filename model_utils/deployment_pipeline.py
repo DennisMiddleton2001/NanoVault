@@ -77,7 +77,7 @@ class DeploymentPipeline:
                 staging_fq_path = self.fetcher.download_to_cache(model_entry)
             else:
                 # If it does exist, we need to know whether it's worth continuing the download or deleting it.
-                cache_model_entry = self.vault.validate_file_structure(model_entry=model_entry,validation_key="download")
+                cache_model_entry = self.vault.validate_file_structure(model_entry=model_entry.copy(),validation_key="download")
 
                 error_message = cache_model_entry.get("error", None)
                 continue_download = False if error_message and error_message.find("CONTINUE_DOWNLOAD") == -1 else True
