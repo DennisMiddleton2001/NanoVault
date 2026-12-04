@@ -4,7 +4,7 @@ set -euo pipefail
 APP_NAME="NanoVault Sanctuary"
 VERSION="1.3.0"
 REQUIRED_PYTHON_MAJOR=3
-REQUIRED_PYTHON_MINOR=10
+REQUIRED_PYTHON_MINOR=12
 VENV_DIR="venv"
 
 info()  { printf "\033[1;36m[INFO]\033[0m %s\n" "$*"; }
@@ -46,7 +46,7 @@ python_version_ok() {
 }
 
 ensure_python() {
-    for candidate in python3 python3.12 python3.11 python3.10; do
+    for candidate in python3 python3.14 python3.13 python3.12; do
         if python_version_ok "$candidate"; then
             PYTHON_BIN="$(command -v "$candidate")"
             info "Using compatible Python: $PYTHON_BIN ($("$PYTHON_BIN" --version))"
