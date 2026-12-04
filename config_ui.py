@@ -542,7 +542,7 @@ class NanoVaultConfigApp:
         if self.civitai_input.value.strip():
             tokens["CIVITAI_TOKEN"] = self.civitai_input.value.strip()
 
-        env_mgr = EnvironmentConfig()
+        env_mgr = EnvironmentConfig(version=self.version)
         try:
             env_mgr.set_config(
                 comfy_root=str(comfy_dir.resolve()),
