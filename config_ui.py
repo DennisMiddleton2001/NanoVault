@@ -34,27 +34,33 @@ def get_crest_base64() -> str:
                 continue
     return ""
 
-def get_icon_source(icon_name: str = DEFAULT_ICON) -> str:
-  # Check current directory and project root
-  for path in [
-      Path(icon_name),
-      Path(__file__).resolve().parent / icon_name,
-      Path("Mia"),
-      Path("bg_removal__00008.jpg"),
-  ]:
-    if path.is_file():
-      encoded = base64.b64encode(path.read_bytes()).decode("utf-8")
-      return f"data:image/png;base64,{encoded}"
-  return ""
+def _get_default_cache_dir(
+    app_author: str = "AmNanotech",
+    app_name: str = "nanovault_downloads",
+) -> str:
+    if env_cache := os.getenv("NANOVAULT_CACHE_DIR"):
+        return str(Path(env_cache).expanduser().resolve())
+
+    home = Path.home()
+    if sys.platform == "win32":
+        base = Path(os.getenv("LOCALAPPDATA", home / "AppData" / "Local"))
+    elif sys.platform == "darwin":
+        base = home / "Library" / "Caches"
+    else:
+        base = Path(os.getenv("XDG_CACHE_HOME", home / ".cache"))
+
+    return str((base / app_author / app_name).resolve())
+
+
+def _get_default_nanovault_dir() -> str:
+    if env_dir := os.getenv("NANOVAULT_DIR"):
+        return str(Path(env_dir).expanduser().resolve())
+    return str(Path(current_dir).resolve())
 
 
 # Default Base Paths
-DEFAULT_CACHE_DIR = str(Path("~/.cache/AmNanotech/nanovault_downloads").expanduser().resolve())
-DEFAULT_NANOVAULT_DIR = str(
-    Path("~/.sovereign-ai/NanoVault").expanduser().resolve()
-    if Path("~/.sovereign-ai/NanoVault").expanduser().exists()
-    else Path.cwd().resolve()
-)
+DEFAULT_CACHE_DIR = _get_default_cache_dir()
+DEFAULT_NANOVAULT_DIR = ""
 
 # Theme Palette
 COLOR_BG = "#0a0d12"

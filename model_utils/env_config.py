@@ -11,6 +11,9 @@ class EnvironmentConfig:
     """Manages system paths, environment states, and API credentials."""
     def __init__(self, env_path = "config.json", banner=False):
         config_error = False
+        #############################################################
+        self.version = "1.2.1"
+        #############################################################
         self.ico = LogIcons()
         self.env_path = env_path
 
@@ -52,10 +55,35 @@ class EnvironmentConfig:
         pv = Path(self.vault_dir)
 
     def get_config(self, env_path=None):
+        default_env = None
         if env_path is not None:
             self.env_path = env_path
-        with open(self.env_path, "r", encoding="utf-8") as f:
-            env = json.load(f)
+        try:
+            with open(self.env_path, "r", encoding="utf-8") as f:
+                env = json.load(f)
+        except Exception as e:
+            print(f"{self.ico.get('ERR')} ComfyUI     : {self.env_path} - {e.args}")
+
+            default_env = {
+                "application": "NanoVault",
+                "paths": {
+                    "comfy_ui_root": "",
+                    "vault_dir": "",
+                    "staging_cache": ""
+                },
+                "fast_hash": True,
+                "tokens": {},
+                "exclude_from_purge": []
+            }
+
+            print(f"{self.ico.get('WRN')} Writing empty config.json")
+            try:
+                with open(self.env_path, "w", encoding="utf-8") as f:
+                    json.dump(default_env, f, indent=2)
+                env = default_env
+            except Exception as e:
+                print(e)
+
         return env
 
     def set_config(
@@ -74,7 +102,7 @@ class EnvironmentConfig:
 
         config = {
             "application": "NanoVault",
-            "version": "1.1.0",
+            "version": self.version,
             "paths": {
                 "comfy_ui_root": comfy_root,
                 "vault_dir": vault_dir,
